@@ -2,7 +2,7 @@
 
 Een dashboard voor klanten van Zonneplan Energie met een P1-meter (Zonneplan Connect):
 
-- stroom- en gasverbruik, kosten en gemiddelde prijzen per maand
+- stroom- en gasverbruik, kosten en gemiddelde prijzen per maand, voor de laatste 12 maanden, een kalenderjaar, een verbruiksjaar of alles
 - je voorschotten en een schatting van de volgende jaarafrekening, met een voorgesteld maandbedrag om quitte te spelen
 - lichte en donkere modus
 
