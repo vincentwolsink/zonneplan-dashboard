@@ -1,68 +1,71 @@
 # Zonneplan dashboard
 
-A self-hosted dashboard (in Dutch) for Zonneplan Energie customers with a P1 meter (Zonneplan Connect):
+Een dashboard dat je zelf host, voor klanten van Zonneplan Energie met een P1-meter (Zonneplan Connect):
 
-- electricity and gas usage, costs and average prices per month
-- your advance payments ("voorschot") and an estimate of the next annual settlement, with a suggested monthly advance to break even
-- light and dark mode
+- stroom- en gasverbruik, kosten en gemiddelde prijzen per maand
+- je voorschotten en een schatting van de volgende jaarafrekening, met een voorgesteld maandbedrag om quitte te spelen
+- lichte en donkere modus
 
-It uses the unofficial API of the Zonneplan app, following the approach of
+Het dashboard gebruikt de onofficiële API van de Zonneplan-app, op dezelfde manier als
 [home-assistant-zonneplan-one](https://github.com/fsaris/home-assistant-zonneplan-one).
-This project is not affiliated with Zonneplan. The API can change without notice.
+Dit project is niet verbonden aan Zonneplan. De API kan zonder aankondiging veranderen.
 
-![Screenshot of the dashboard with demo data](docs/screenshot.png)
+![Screenshot van het dashboard met demodata](docs/screenshot.png)
 
-*Screenshot with made-up demo data.*
+*Screenshot met verzonnen demodata.*
 
-## Run with Docker
+## Draaien met Docker
 
 ```sh
 docker compose up -d --build
 ```
 
-Log in once with the email address of your Zonneplan account. Zonneplan emails you a code:
+Log eenmalig in met het e-mailadres van je Zonneplan-account. Zonneplan mailt je een code:
 
 ```sh
-docker compose run --rm zonneplan login you@example.com
+docker compose run --rm zonneplan login jij@example.com
 docker compose run --rm zonneplan otp 123456
 ```
 
-Open <http://localhost:8080>. The dashboard appears within a minute after logging in and is refreshed every hour.
+Open <http://localhost:8080>. Het dashboard verschijnt binnen een minuut na het inloggen en wordt elk uur ververst.
 
-- Your login token and cached data are stored in the `zonneplan-data` Docker volume. The web server only serves the dashboard
-  page, never these files.
-- The port is bound to `127.0.0.1`, so only your own computer can open the dashboard. To open it to your home network,
-  change the port to `"8080:8080"` in `compose.yaml`. The dashboard has no login of its own, so don't expose it to the internet.
-- Settings (environment variables): `REFRESH_MINUTES` (default 60), `PORT` (default 8080), and `ZONNEPLAN_APP_VERSION` if the
-  API ever requires a newer app version.
+- Je inlogtoken en de opgeslagen gegevens staan in het Docker-volume `zonneplan-data`. De webserver toont alleen de
+  dashboardpagina, nooit deze bestanden.
+- De poort is gekoppeld aan `127.0.0.1`, dus alleen je eigen computer kan het dashboard openen. Wil je het openen voor je
+  thuisnetwerk, verander de poort dan in `"8080:8080"` in `compose.yaml`. Het dashboard heeft zelf geen login, dus zet het
+  niet open naar internet.
+- Instellingen (omgevingsvariabelen): `REFRESH_MINUTES` (standaard 60), `PORT` (standaard 8080), en `ZONNEPLAN_APP_VERSION`
+  als de API ooit een nieuwere appversie vereist.
 
-## Run without Docker
+## Draaien zonder Docker
 
-Requires Python 3.10+. To read fixed costs from your annual settlement it also needs `pdftotext` (poppler) or macOS.
+Vereist Python 3.10 of nieuwer. Om de vaste kosten uit je jaarafrekening te lezen is ook `pdftotext` (poppler) of macOS nodig.
 
 ```sh
-python3 dashboard.py login you@example.com
+python3 dashboard.py login jij@example.com
 python3 dashboard.py otp 123456
-python3 dashboard.py            # fetch data, write dashboard.html and open it
-python3 server.py               # or: serve it on http://localhost:8080 and refresh every hour
+python3 dashboard.py            # gegevens ophalen, dashboard.html maken en openen
+python3 server.py               # of: tonen op http://localhost:8080 en elk uur verversen
 ```
 
-State is stored in `~/.config/zonneplan-dashboard/` (set `ZONNEPLAN_HOME` to change this).
+Gegevens worden opgeslagen in `~/.config/zonneplan-dashboard/` (wijzig dit met `ZONNEPLAN_HOME`).
 
-## How the settlement estimate works
+## Hoe de schatting van de jaarafrekening werkt
 
-Electricity and gas are settled together once a year, from the start date of your first contract (for example 15 Aug – 15 Aug).
-The dashboard reads your advance invoices from the API and estimates the costs of the current settlement year:
+Stroom en gas worden één keer per jaar samen afgerekend, vanaf de startdatum van je eerste contract (bijvoorbeeld 15 aug – 15 aug).
+Het dashboard haalt je voorschotfacturen op via de API en schat de kosten van het lopende verbruiksjaar:
 
-- **So far:** your actual usage costs plus fixed costs per day.
-- **Remaining months:** your usage in the same month last year. Electricity uses last year's prices, scaled by how much prices
-  changed over the last 3 months. Gas uses your average price over the last 3 months. From 2027 feed-in is valued at the
-  market price only, because net metering ("salderen") ends.
-- **Fixed costs:** delivery costs, grid operator costs and the energy tax reduction. These are read from the daily rates on
-  your latest annual settlement ("jaarafrekening"). Without one, typical rates are used. Known tariff changes for
-  later years are applied: the 2027 energy tax reduction, and the 2027 grid tariffs for Liander. You can edit all values on the page.
+- **Tot nu toe:** je werkelijke verbruikskosten plus de vaste kosten per dag.
+- **Resterende maanden:** je verbruik in dezelfde maand vorig jaar. Voor stroom gelden de prijzen van vorig jaar, gecorrigeerd
+  voor hoeveel de prijzen de afgelopen 3 maanden veranderd zijn. Voor gas geldt je gemiddelde prijs van de afgelopen 3 maanden.
+  Vanaf 2027 wordt teruglevering alleen tegen de marktprijs gerekend, omdat de salderingsregeling stopt.
+- **Vaste kosten:** vaste leveringskosten, netbeheerkosten en de vermindering energiebelasting. Deze worden gelezen uit de
+  dagtarieven op je laatste jaarafrekening. Heb je die nog niet, dan worden gemiddelde tarieven gebruikt. Bekende
+  tariefwijzigingen voor latere jaren worden meegenomen: de vermindering energiebelasting 2027, en de nettarieven 2027 van
+  Liander. Je kunt alle bedragen op de pagina aanpassen.
 
-The suggested advance is the amount needed for the remaining months to end at about zero, rounded up to €5.
-On one account the method came within 1% of the actual annual settlement.
+Het voorgestelde voorschot is het bedrag dat nodig is om in de resterende maanden ongeveer op nul uit te komen, naar boven
+afgerond op € 5. Bij één account zat de methode binnen 1% van de werkelijke jaarafrekening.
 
-Usage data needs a P1 meter connected through Zonneplan Connect. Accounts without gas get an electricity-only dashboard.
+Voor verbruiksgegevens is een P1-meter nodig die via Zonneplan Connect is gekoppeld. Accounts zonder gas krijgen een dashboard
+met alleen stroom.
