@@ -1,6 +1,6 @@
 # Zonneplan dashboard
 
-Een dashboard dat je zelf host, voor klanten van Zonneplan Energie met een P1-meter (Zonneplan Connect):
+Een dashboard voor klanten van Zonneplan Energie met een P1-meter (Zonneplan Connect):
 
 - stroom- en gasverbruik, kosten en gemiddelde prijzen per maand
 - je voorschotten en een schatting van de volgende jaarafrekening, met een voorgesteld maandbedrag om quitte te spelen
@@ -65,7 +65,7 @@ Het dashboard haalt je voorschotfacturen op via de API en schat de kosten van he
   Liander. Je kunt alle bedragen op de pagina aanpassen.
 
 Het voorgestelde voorschot is het bedrag dat nodig is om in de resterende maanden ongeveer op nul uit te komen, naar boven
-afgerond op € 5. Bij één account zat de methode binnen 1% van de werkelijke jaarafrekening.
+afgerond op € 5.
 
 Voor verbruiksgegevens is een P1-meter nodig die via Zonneplan Connect is gekoppeld. Accounts zonder gas krijgen een dashboard
 met alleen stroom.
