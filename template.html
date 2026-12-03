@@ -570,7 +570,9 @@ function settlementYear() {
   const inv = DATA.invoices || [];
   const adv = inv.filter(i => i.kind === "advance" && i.period <= endYm && (i.period > startYm || (first && i.period === startYm)));
   const latest = inv.filter(i => i.kind === "advance").slice(-1)[0];
-  const current = latest ? latest.amount : kinds.reduce((a, k) => a + (DATA.contracts[k].deposit || 0), 0);
+  // the advance currently set on your contracts (changes in the app show up here before the next invoice does)
+  const contractSum = kinds.reduce((a, k) => a + (DATA.contracts[k].deposit || 0), 0);
+  const current = contractSum > 0 ? contractSum : (latest ? latest.amount : 0);
   const lastInvoiced = adv.length ? adv[adv.length - 1].period : startYm;
   const planned = [];
   for (let ym = addMonths(lastInvoiced, 1); ym <= endYm; ym = addMonths(ym, 1)) planned.push({ period: ym, amount: current });
@@ -660,7 +662,7 @@ function advance() {
     l2.textContent = eur(proposal, 0); const u = document.createElement("span"); u.className = "unit"; u.textContent = "/maand"; l2.appendChild(u);
     const l3 = document.createElement("div"); l3.className = "small";
     const change = proposal - y.current;
-    l3.textContent = `${change >= 0 ? "+" : "−"}${eur(Math.abs(change), 0)} t.o.v. nu, van ${mLabel(y.planned[0].period, true)} t/m ${mLabel(y.planned[y.planned.length - 1].period, true)} (${y.planned.length} termijnen). ` +
+    l3.textContent = `${Math.abs(change) < 0.5 ? "Gelijk aan je huidige voorschot" : (change > 0 ? "+" : "−") + eur(Math.abs(change), 0) + " t.o.v. nu"}, van ${mLabel(y.planned[0].period, true)} t/m ${mLabel(y.planned[y.planned.length - 1].period, true)} (${y.planned.length} termijnen). ` +
       `Verwacht resultaat bij de jaarafrekening: ${diffWith >= 0 ? "≈ " + eur(diffWith, 0) + " terug" : "≈ " + eur(-diffWith, 0) + " bijbetalen"}. Je kunt je voorschot aanpassen in de Zonneplan-app.`;
     pr.append(l1, l2, l3); left.appendChild(pr);
   }
