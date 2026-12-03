@@ -1,0 +1,15 @@
+services:
+  zonneplan:
+    build: .
+    image: zonneplan-dashboard
+    restart: unless-stopped
+    ports:
+      # only reachable from this computer; use "8080:8080" to open it to your network
+      - "127.0.0.1:8080:8080"
+    environment:
+      REFRESH_MINUTES: "60"
+    volumes:
+      - zonneplan-data:/data
+
+volumes:
+  zonneplan-data:

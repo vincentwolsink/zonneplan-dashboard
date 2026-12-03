@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zonneplan dashboard</title>
+<script>
+  try { const t = localStorage.getItem("zp-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+  /* Zonneplan-inspired theme (colors from zonneplan.nl) */
+  :root {
+    color-scheme: light;
+    --surface-0: #f5f5f4;     /* lumen */
+    --surface-1: #ffffff;
+    --border: #e8e8e7;
+    --grid: #ececea;
+    --shadow: 0 1px 2px rgba(16,16,16,.04), 0 6px 24px rgba(16,16,16,.05);
+    --text-primary: #1a1a1a;  /* midnight black */
+    --text-secondary: #5a5a5a;
+    --amp: #29d96f;           /* primary amp green */
+    /* series colors as in the Zonneplan app (Kostenspecificatie legend) */
+    --elec: #1e9a52;          /* Stroom */
+    --feedin: #b8a04c;        /* Teruglevering */
+    --gas: #5b89a8;           /* Gas */
+  }
+  /* dark: follows the OS unless the toggle picked a theme */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --surface-0: #101010;
+      --surface-1: #1a1a1a;
+      --border: #2a2a2a;
+      --grid: #2a2a2a;
+      --shadow: none;
+      --text-primary: #f5f5f4;
+      --text-secondary: #a3a3a0;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-0: #101010;
+    --surface-1: #1a1a1a;
+    --border: #2a2a2a;
+    --grid: #2a2a2a;
+    --shadow: none;
+    --text-primary: #f5f5f4;
+    --text-secondary: #a3a3a0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 64px; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .actions { display: flex; align-items: center; gap: 8px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand svg { width: 34px; height: 34px; flex: none; }
+  h1 { font-size: 24px; margin: 0; font-weight: 700; letter-spacing: -.02em; }
+  .brand .kicker { font-size: 12.5px; color: var(--text-secondary); letter-spacing: .02em; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; background: var(--surface-1); border: 1px solid var(--border);
+    padding: 6px 12px; border-radius: 999px; font-size: 12.5px; color: var(--text-secondary); }
+  .theme-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-1); border: 1px solid var(--border);
+    color: var(--text-primary); padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .theme-btn:hover { border-color: var(--text-secondary); }
+  .theme-btn:focus-visible { outline: 2px solid var(--elec); outline-offset: 2px; }
+  .theme-btn svg { width: 15px; height: 15px; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--amp); box-shadow: 0 0 0 3px rgba(41,217,111,.25); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .tile { padding: 16px 18px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 24px; box-shadow: var(--shadow); }
+  .tile:first-child { background: var(--elec); border-color: var(--elec); color: #fff; }
+  .tile .label { color: var(--text-secondary); font-size: 12.5px; font-weight: 500; }
+  .tile .value { font-size: 28px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .sub { color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .tile:first-child .label, .tile:first-child .sub { color: rgba(255,255,255,.88); }
+  .tile .value.small { font-size: 21px; line-height: 1.3; }
+  .tile .value .unit { font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 24px; box-shadow: var(--shadow);
+    padding: 20px 20px 12px; position: relative; }
+  .card.wide { grid-column: 1 / -1; }
+  .card h2 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  .card .desc { color: var(--text-secondary); font-size: 12.5px; margin: 2px 0 8px; }
+  .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--text-secondary); margin-bottom: 4px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 7px; height: 12px; border-radius: 4px; display: inline-block; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .baseline { stroke: var(--text-secondary); stroke-width: 1; opacity: .5; }
+  .bar { transition: opacity .1s; }
+  .bar.partial { opacity: .45; }
+  .hit { fill: transparent; cursor: default; outline: none; }
+  .hit:hover, .hit:focus-visible { fill: var(--text-primary); fill-opacity: .05; }
+  .crosshair { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 3; }
+  #tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 12px; padding: 9px 12px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,.14); display: none; min-width: 150px; }
+  #tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+  #tip .row { display: flex; align-items: center; gap: 8px; }
+  #tip .row b { font-variant-numeric: tabular-nums; font-weight: 650; }
+  #tip .row i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+  #tip .row span { color: var(--text-secondary); }
+  details { margin-top: 16px; }
+  summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 999px;
+    background: var(--surface-1); border: 1px solid var(--border); font-weight: 600; font-size: 13px; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "▸"; color: var(--elec); }
+  details[open] summary::before { content: "▾"; }
+  details[open] summary { margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; background: var(--surface-1); }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 20px; background: var(--surface-1); }
+  th, td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+  tfoot td { font-weight: 650; border-bottom: 0; }
+  /* advance payments */
+  .adv { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 10px; align-items: start; }
+  .adv h3 { font-size: 13.5px; font-weight: 650; margin: 0; display: flex; align-items: center; gap: 7px; }
+  .adv h3 i { width: 7px; height: 12px; border-radius: 4px; display: inline-block; }
+  .adv .period { color: var(--text-secondary); font-size: 12.5px; margin: 1px 0 10px; }
+  .verdict { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 16px; margin-bottom: 10px;
+    background: var(--surface-0); }
+  .verdict .icon { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; flex: none; font-size: 14px; }
+  .verdict.good .icon { background: #0aac23; }
+  .verdict.bad .icon { background: #dc3c3d; }
+  .verdict .big { font-size: 20px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+  .verdict .small { color: var(--text-secondary); font-size: 12.5px; }
+  .proposal { border: 1.5px solid var(--elec); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; }
+  .proposal .big { font-size: 26px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .proposal .unit { font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; letter-spacing: 0; }
+  .proposal .small { color: var(--text-secondary); font-size: 12.5px; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; font-size: 13px; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+  .kv .k { color: var(--text-secondary); }
+  .kv .v { text-align: right; font-weight: 600; }
+  .kv .sep { grid-column: 1 / -1; border-top: 1px solid var(--grid); margin: 3px 0; }
+  .fixed { margin-top: 14px; border-top: 1px solid var(--grid); padding-top: 4px; }
+  .fixed summary { background: none; border: 0; padding: 8px 0; }
+  .fixed-table { border: 0; background: none; max-width: 820px; }
+  .fixed-table th, .fixed-table td { padding: 5px 8px; border-bottom: 1px solid var(--grid); }
+  .fixed-table td:first-child { color: var(--text-primary); }
+  .fixed-table td:last-child { color: var(--text-secondary); font-size: 12px; text-align: left; white-space: normal; }
+  .fixed-table th:last-child { text-align: left; }
+  .fixed-table input::placeholder { color: var(--text-secondary); opacity: .7; }
+  .fixed-table input { width: 92px; text-align: right; padding: 4px 8px; }
+  .fixed label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--text-secondary); }
+  .fixed input { font: inherit; font-size: 14px; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--border);
+    border-radius: 10px; padding: 6px 10px; width: 100%; font-variant-numeric: tabular-nums; }
+  .fixed input:focus { outline: 2px solid var(--elec); outline-offset: 0; }
+  .fixed p { color: var(--text-secondary); font-size: 12px; margin: 4px 0 8px; }
+  .legend i.dash { width: 14px; height: 0; border-top: 2px dashed; border-radius: 0; background: none !important; }
+  .legend i.ln { width: 14px; height: 2px; border-radius: 1px; }
+  @media (max-width: 760px) { .adv { grid-template-columns: 1fr; } }
+  .note { color: var(--text-secondary); font-size: 12px; margin-top: 18px; max-width: 760px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="7" fill="var(--elec)"/>
+        <g stroke="var(--elec)" stroke-width="2.4" stroke-linecap="round">
+          <path d="M17 2.5v4M17 27.5v4M2.5 17h4M27.5 17h4M6.7 6.7l2.8 2.8M24.5 24.5l2.8 2.8M6.7 27.3l2.8-2.8M24.5 9.5l2.8-2.8"/></g></svg>
+      <div><h1>Zonneplan dashboard</h1><div class="kicker">Stroom &amp; gas</div></div>
+    </div>
+    <div class="actions">
+      <div class="pill" id="generated"></div>
+      <button type="button" class="theme-btn" id="theme-btn" aria-label="Donkere modus aan/uit"></button>
+    </div>
+  </header>
+  <section class="tiles" id="tiles"></section>
+
+  <section class="grid">
+    <div class="card wide">
+      <h2>Kosten per maand</h2>
+      <div class="desc">Energiekosten incl. belastingen, zonder vaste kosten. Stroom is getoond vóór verrekening van teruglevering.</div>
+      <div class="legend"><span><i style="background:var(--elec)"></i>Stroom</span><span><i style="background:var(--feedin)"></i>Teruglevering</span><span><i style="background:var(--gas)"></i>Gas</span></div>
+      <div id="c-cost"></div>
+    </div>
+    <div class="card">
+      <h2>Stroomverbruik</h2>
+      <div class="desc">kWh per maand</div>
+      <div class="legend"><span><i style="background:var(--elec)"></i>Afgenomen</span><span><i style="background:var(--feedin)"></i>Teruggeleverd</span></div>
+      <div id="c-elec"></div>
+    </div>
+    <div class="card">
+      <h2>Gasverbruik</h2>
+      <div class="desc">m³ per maand</div>
+      <div id="c-gas"></div>
+    </div>
+    <div class="card">
+      <h2>Gemiddelde stroomprijs</h2>
+      <div class="desc">€/kWh incl. belastingen, gewogen naar jouw verbruik</div>
+      <div id="c-eprice"></div>
+    </div>
+    <div class="card">
+      <h2>Gemiddelde gasprijs</h2>
+      <div class="desc">€/m³ incl. belastingen</div>
+      <div id="c-gprice"></div>
+    </div>
+  </section>
+
+  <section class="card wide" id="advance" style="margin-top:14px">
+    <h2>Voorschot</h2>
+    <div class="desc" id="adv-period"></div>
+    <div class="adv" id="adv"></div>
+    <details class="fixed">
+      <summary>Vaste kosten in deze schatting (€ per jaar, incl. btw)</summary>
+      <p>De API geeft alleen verbruikskosten; je voorschot betaalt ook deze vaste kosten, die per dag worden berekend.
+        De standaardwaarden komen uit de dagtarieven op je laatste jaarafrekening (of een gemiddeld tarief als je die nog niet hebt), aangevuld
+        met bekende tariefwijzigingen voor latere jaren. Pas een bedrag aan als dat nodig is; je wijzigingen worden in deze browser bewaard.</p>
+      <table class="fixed-table"><thead id="fixed-head"></thead>
+        <tbody id="fixed-inputs"></tbody></table>
+      <button type="button" class="theme-btn" id="fixed-reset" style="margin:6px 0 8px">Standaardwaarden herstellen</button>
+    </details>
+  </section>
+
+  <details>
+    <summary>Tabel</summary>
+    <div class="tablewrap"><table id="table"></table></div>
+  </details>
+
+  <p class="note">De cijfers komen uit de API van de Zonneplan-app. De kosten in de grafieken zijn inclusief energiebelasting en btw, maar zonder
+    vaste leveringskosten, netbeheerkosten en vermindering energiebelasting. De huidige maand is lichter weergegeven omdat die nog loopt.</p>
+</main>
+<div id="tip" role="status"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const months = DATA.months;
+const MONTHS = ["jan","feb","mrt","apr","mei","jun","jul","aug","sep","okt","nov","dec"];
+const mLabel = (m, long) => { const [y, mo] = m.split("-"); return MONTHS[+mo - 1] + (long ? " " + y : ""); };
+const eur = (v, d = 2) => v == null ? "–" : (v < 0 ? "€\u00a0-" : "€\u00a0") + Math.abs(v).toLocaleString("nl-NL", { minimumFractionDigits: d, maximumFractionDigits: d });
+const num = (v, d = 0) => v == null ? "–" : v.toLocaleString("nl-NL", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+
+document.getElementById("generated").textContent = "Bijgewerkt " + DATA.generated.replace("T", " ");
+
+/* ---------- tooltip ---------- */
+const tip = document.getElementById("tip");
+function showTip(evt, title, rows) {
+  tip.replaceChildren();
+  const t = document.createElement("div"); t.className = "t"; t.textContent = title; tip.appendChild(t);
+  for (const [color, value, label] of rows) {
+    const r = document.createElement("div"); r.className = "row";
+    const i = document.createElement("i"); i.style.background = color;
+    const b = document.createElement("b"); b.textContent = value;
+    const s = document.createElement("span"); s.textContent = label;
+    r.append(i, b, s); tip.appendChild(r);
+  }
+  tip.style.display = "block";
+  let x, y;
+  if (evt.clientX != null && evt.type !== "focus") { x = evt.clientX; y = evt.clientY; }
+  else { const bb = evt.target.getBoundingClientRect(); x = bb.left + bb.width / 2; y = bb.top + 20; }
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - w - 8, x + 14) + "px";
+  tip.style.top = Math.max(8, y - h - 10) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+
+/* ---------- axes ---------- */
+function niceScale(v, ticks = 4) {
+  if (!(v > 0)) return { max: 1, step: 0.25 };
+  const raw = v / ticks, p = Math.pow(10, Math.floor(Math.log10(raw))), n = raw / p;
+  const step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+  return { max: step * Math.ceil(v / step - 1e-9), step };
+}
+function frame(container, W, H, scale, fmtY) {
+  const yMin = 0, yMax = scale.max;
+  const m = { l: 46, r: 6, t: 8, b: 22 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" }, container);
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const y = v => m.t + ih - (v - yMin) / (yMax - yMin) * ih;
+  for (let v = 0; v <= yMax + 1e-9; v += scale.step) {
+    el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: "gridline" }, svg);
+    el("text", { x: m.l - 6, y: y(v) + 3.5, "text-anchor": "end" }, svg).textContent = fmtY(v);
+  }
+  const n = months.length, band = iw / n;
+  const xc = i => m.l + band * (i + 0.5);
+  // label months, never closer than ~44px; a year-start always gets its year
+  let lastX = -1e9;
+  months.forEach((r, i) => {
+    const withYear = i === 0 || r.month.endsWith("-01");
+    const minGap = withYear ? 52 : 40;
+    if (xc(i) - lastX < minGap) return;
+    if (!withYear && i + 1 < n && months[i + 1].month.endsWith("-01") && xc(i + 1) - xc(i) < 52) return;
+    el("text", { x: xc(i), y: H - 6, "text-anchor": "middle" }, svg).textContent = withYear ? mLabel(r.month, true).replace(" 20", " ’") : mLabel(r.month);
+    lastX = xc(i);
+  });
+  return { svg, m, iw, ih, y, band, xc, W, H };
+}
+
+/* Rounded-top bar from baseline (4px data-end radius) */
+function barPath(x, w, y0, y1) {
+  const up = y1 < y0, h = Math.abs(y0 - y1), r = Math.min(4, w / 2, h);
+  if (h < 0.5) return "";
+  if (up) return `M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + w - r} Q${x + w},${y1} ${x + w},${y1 + r} V${y0} Z`;
+  return `M${x},${y0} V${y1 - r} Q${x},${y1} ${x + r},${y1} H${x + w - r} Q${x + w},${y1} ${x + w},${y1 - r} V${y0} Z`;
+}
+
+function barChart(id, series, { fmtY, fmtV, H = 220 }) {
+  const c = document.getElementById(id);
+  const W = Math.max(320, c.clientWidth || 520);
+  const f = frame(c, W, H, niceScale(Math.max(...months.flatMap(r => series.map(s => r[s.key] || 0)))), fmtY);
+  const gap = 2, groupW = Math.min(f.band * 0.72, 18 * series.length + gap * (series.length - 1));
+  const bw = (groupW - gap * (series.length - 1)) / series.length;
+  months.forEach((r, i) => {
+    const x0 = f.xc(i) - groupW / 2;
+    series.forEach((s, j) => {
+      const v = r[s.key]; if (v == null) return;
+      el("path", { d: barPath(x0 + j * (bw + gap), bw, f.y(0), f.y(v)), fill: s.color, class: "bar" + (r.partial ? " partial" : "") }, f.svg);
+    });
+    const hit = el("rect", { x: f.xc(i) - f.band / 2, y: f.m.t, width: f.band, height: f.ih, class: "hit", tabindex: 0 }, f.svg);
+    const title = mLabel(r.month, true) + (r.partial ? " (tot nu toe)" : "");
+    const rows = () => series.map(s => [s.color, fmtV(r[s.key]), s.label]);
+    hit.addEventListener("pointermove", e => showTip(e, title, rows()));
+    hit.addEventListener("focus", e => showTip(e, title, rows()));
+    hit.addEventListener("pointerleave", hideTip); hit.addEventListener("blur", hideTip);
+  });
+  el("line", { x1: f.m.l, x2: W - f.m.r, y1: f.y(0), y2: f.y(0), class: "baseline" }, f.svg);
+}
+
+function lineChart(id, s, { fmtY, fmtV, extra, H = 180 }) {
+  const c = document.getElementById(id);
+  const W = Math.max(300, c.clientWidth || 480);
+  const vals = months.map(r => r[s.key]).filter(v => v != null);
+  const f = frame(c, W, H, niceScale(Math.max(...vals) * 1.08), fmtY);
+  const pts = months.map((r, i) => r[s.key] == null ? null : [f.xc(i), f.y(r[s.key])]);
+  let d = "", pen = false;
+  pts.forEach(p => { if (!p) { pen = false; return; } d += (pen ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1); pen = true; });
+  el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+  // label the latest value directly
+  const li = pts.length - 1 - [...pts].reverse().findIndex(p => p);
+  if (pts[li]) {
+    el("circle", { cx: pts[li][0], cy: pts[li][1], r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2 }, f.svg);
+    const t = el("text", { x: pts[li][0] - 8, y: pts[li][1] - 10, "text-anchor": "end", style: "fill:var(--text-primary);font-weight:600" }, f.svg);
+    t.textContent = fmtV(months[li][s.key]);
+  }
+  const cross = el("line", { y1: f.m.t, y2: f.m.t + f.ih, class: "crosshair", visibility: "hidden" }, f.svg);
+  const dot = el("circle", { r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, f.svg);
+  const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.iw, height: f.ih, class: "hit", tabindex: 0 }, f.svg);
+  let focusIdx = li;
+  const show = (e, i) => {
+    const p = pts[i]; if (!p) { hideTip(); return; }
+    cross.setAttribute("x1", p[0]); cross.setAttribute("x2", p[0]); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", p[0]); dot.setAttribute("cy", p[1]); dot.setAttribute("visibility", "visible");
+    const r = months[i];
+    const rows = [[s.color, fmtV(r[s.key]), s.label]];
+    if (extra) rows.push(...extra(r));
+    const bb = f.svg.getBoundingClientRect(), scale = bb.width / W;
+    showTip(e.type === "keydown" || e.type === "focus" ? { clientX: bb.left + p[0] * scale, clientY: bb.top + p[1] * scale, type: "k" } : e,
+      mLabel(r.month, true) + (r.partial ? " (tot nu toe)" : ""), rows);
+  };
+  const hide = () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); hideTip(); };
+  hit.addEventListener("pointermove", e => {
+    const bb = f.svg.getBoundingClientRect(), x = (e.clientX - bb.left) * W / bb.width;
+    show(e, Math.max(0, Math.min(months.length - 1, Math.floor((x - f.m.l) / f.band))));
+  });
+  hit.addEventListener("pointerleave", hide); hit.addEventListener("blur", hide);
+  hit.addEventListener("focus", e => show(e, focusIdx));
+  hit.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft") focusIdx = Math.max(0, focusIdx - 1);
+    else if (e.key === "ArrowRight") focusIdx = Math.min(months.length - 1, focusIdx + 1);
+    else return;
+    e.preventDefault(); show(e, focusIdx);
+  });
+}
+
+/* ---------- tiles ---------- */
+function tiles() {
+  const done = months.filter(r => !r.partial);
+  const last12 = done.slice(-12);
+  const cur = months[months.length - 1];
+  const span = last12.length ? `${mLabel(last12[0].month, true)} – ${mLabel(last12[last12.length - 1].month, true)}` : "";
+  const items = [
+    ["Totaal, 12 maanden", eur(sum(last12, "e_cost") - sum(last12, "e_feedin_value") + sum(last12, "g_cost"), 0),
+      `${span} · na teruglevering`],
+    ["Stroom, 12 maanden", eur(sum(last12, "e_cost"), 0),
+      `${num(sum(last12, "e_kwh"))} kWh verbruikt · ${eur(sum(last12, "e_feedin_value"), 0)} terug voor ${num(sum(last12, "e_feedin_kwh"))} kWh teruggeleverd`],
+    ["Gas, 12 maanden", eur(sum(last12, "g_cost"), 0), `${num(sum(last12, "g_m3"))} m³`],
+    ["Gemiddelde prijs",
+      [[eur(sum(last12, "e_cost") / sum(last12, "e_kwh"), 3), "/kWh"], [eur(sum(last12, "g_cost") / sum(last12, "g_m3"), 3), "/m³"]],
+      "12 maanden · incl. belastingen, gewogen naar je verbruik"],
+    [`${mLabel(cur.month, true)}${cur.partial ? " tot nu toe" : ""}`, eur((cur.e_cost || 0) - (cur.e_feedin_value || 0) + (cur.g_cost || 0)),
+      `${num(cur.e_kwh, 0)} kWh à ${eur(cur.e_price, 3)} · ${num(cur.g_m3, 0)} m³ à ${eur(cur.g_price, 3)}`],
+  ];
+  const root = document.getElementById("tiles");
+  for (const [label, value, sub] of items) {
+    const d = document.createElement("div"); d.className = "tile";
+    const add = (cls, txt) => { const x = document.createElement("div"); x.className = cls; x.textContent = txt; d.appendChild(x); return x; };
+    add("label", label);
+    if (Array.isArray(value)) {
+      for (const [v, unit] of value) {
+        const x = add("value small", v);
+        const u = document.createElement("span"); u.className = "unit"; u.textContent = unit; x.appendChild(u);
+      }
+    } else add("value", value);
+    add("sub", sub);
+    root.appendChild(d);
+  }
+}
+
+/* ---------- table ---------- */
+function table() {
+  const cols = [
+    ["Maand", r => mLabel(r.month, true) + (r.partial ? " *" : "")],
+    ["Stroom kWh", r => num(r.e_kwh)], ["Teruggeleverd kWh", r => num(r.e_feedin_kwh)],
+    ["€/kWh", r => eur(r.e_price, 3)], ["Stroom €", r => eur(r.e_cost)], ["Teruglevering €", r => eur(r.e_feedin_value)],
+    ["Gas m³", r => num(r.g_m3)], ["€/m³", r => eur(r.g_price, 3)], ["Gas €", r => eur(r.g_cost)],
+    ["Netto totaal €", r => eur((r.e_cost || 0) - (r.e_feedin_value || 0) + (r.g_cost || 0))],
+  ];
+  const t = document.getElementById("table");
+  const add = (parent, tag, cells) => { const tr = document.createElement("tr"); for (const c of cells) { const x = document.createElement(tag); x.textContent = c; tr.appendChild(x); } parent.appendChild(tr); };
+  const thead = t.createTHead(), tbody = t.createTBody(), tfoot = t.createTFoot();
+  add(thead, "th", cols.map(c => c[0]));
+  [...months].reverse().forEach(r => add(tbody, "td", cols.map(c => c[1](r))));
+  const tot = { e_kwh: sum(months, "e_kwh"), e_feedin_kwh: sum(months, "e_feedin_kwh"), e_cost: sum(months, "e_cost"),
+    e_feedin_value: sum(months, "e_feedin_value"), g_m3: sum(months, "g_m3"), g_cost: sum(months, "g_cost") };
+  tot.e_price = tot.e_kwh ? tot.e_cost / tot.e_kwh : null; tot.g_price = tot.g_m3 ? tot.g_cost / tot.g_m3 : null;
+  add(tfoot, "td", cols.map((c, i) => i === 0 ? "Alle maanden" : c[1](tot)));
+}
+
+
+/* ---------- advance payments ---------- */
+// fixed costs in € per year incl. VAT, per calendar year; defaults come from your own latest annual settlement
+const FX = (DATA.fixed && DATA.fixed.years) || {};
+const FIXED_YEARS = Object.keys(FX).sort();
+const op = (DATA.fixed && DATA.fixed.operator) ? ` ${DATA.fixed.operator}` : "";
+const hasGas = !!(DATA.contracts && DATA.contracts.gas);
+const FIXED_LABELS = {
+  e_supply: "Stroom: vaste leveringskosten",
+  e_grid:   `Stroom: netbeheerkosten${op}`,
+  e_taxred: "Vermindering energiebelasting (in mindering)",
+  ...(hasGas ? { g_supply: "Gas: vaste leveringskosten", g_grid: `Gas: netbeheerkosten${op}` } : {}),
+};
+const FIXED_KEY = "zp-fixed-v4";
+let fixed = {};
+const resetFixed = () => {
+  fixed = {};
+  for (const k in FIXED_LABELS) { fixed[k] = {}; for (const y of FIXED_YEARS) fixed[k][y] = FX[y].values[k] || 0; }
+};
+resetFixed();
+try {
+  const saved = JSON.parse(localStorage.getItem(FIXED_KEY) || "{}");
+  for (const k in saved) for (const y in saved[k]) if (fixed[k] && y in fixed[k] && typeof saved[k][y] === "number") fixed[k][y] = saved[k][y];
+} catch (e) {}
+/* fixed costs per day for a calendar year; years outside the table use the nearest one */
+function fixedPerDay(kind, year) {
+  if (!FIXED_YEARS.length) return 0;
+  const y = String(Math.min(Math.max(year, +FIXED_YEARS[0]), +FIXED_YEARS[FIXED_YEARS.length - 1]));
+  const perYear = kind === "electricity" ? fixed.e_supply[y] + fixed.e_grid[y] - fixed.e_taxred[y]
+    : (fixed.g_supply ? fixed.g_supply[y] + fixed.g_grid[y] : 0);
+  return perYear / 365;
+}
+
+function fixedInputs() {
+  const head = document.getElementById("fixed-head"), root = document.getElementById("fixed-inputs");
+  head.replaceChildren(); root.replaceChildren();
+  const htr = document.createElement("tr");
+  for (const t of ["€ per jaar", ...FIXED_YEARS, "Bron"]) { const th = document.createElement("th"); th.textContent = t; htr.appendChild(th); }
+  head.appendChild(htr);
+  for (const [k, label] of Object.entries(FIXED_LABELS)) {
+    const tr = document.createElement("tr");
+    const td0 = document.createElement("td"); td0.textContent = label; tr.appendChild(td0);
+    for (const y of FIXED_YEARS) {
+      const td = document.createElement("td");
+      const i = document.createElement("input"); i.type = "number"; i.step = "0.01"; i.min = "0"; i.value = fixed[k][y].toFixed(2);
+      i.setAttribute("aria-label", `${label} ${y}`);
+      i.addEventListener("input", () => {
+        const v = parseFloat(i.value.replace(",", "."));
+        if (!isNaN(v)) { fixed[k][y] = v; try { localStorage.setItem(FIXED_KEY, JSON.stringify(fixed)); } catch (e) {} advance(); }
+      });
+      td.appendChild(i); tr.appendChild(td);
+    }
+    const notes = [...new Set(FIXED_YEARS.map(y => `${y}: ${FX[y].notes[k]}`))];
+    const tds = document.createElement("td"); tds.textContent = notes.join(" · "); tr.appendChild(tds);
+    root.appendChild(tr);
+  }
+}
+document.getElementById("fixed-reset").addEventListener("click", () => {
+  try { localStorage.removeItem(FIXED_KEY); } catch (e) {}
+  resetFixed(); fixedInputs(); advance();
+});
+
+const addMonths = (ym, n) => { let [y, m] = ym.split("-").map(Number); m += n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return `${y}-${String(m).padStart(2, "0")}`; };
+const byMonth = Object.fromEntries(months.map(r => [r.month, r]));
+const DAY = 86400000;
+const utc = s => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d || 1); };
+const ymOf = t => new Date(t).toISOString().slice(0, 7);
+const dmy = t => { const d = new Date(t); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+
+/* price now vs a year ago (last 3 full months, usage-weighted) */
+function priceFactor(costKey, qtyKey) {
+  const full = months.filter(r => !r.partial && r[qtyKey] > 0).slice(-3);
+  let now = 0, nowQ = 0, then = 0, thenQ = 0;
+  for (const r of full) {
+    const prev = byMonth[addMonths(r.month, -12)];
+    if (!prev || !(prev[qtyKey] > 0)) continue;
+    now += r[costKey]; nowQ += r[qtyKey]; then += prev[costKey]; thenQ += prev[qtyKey];
+  }
+  return nowQ && thenQ ? (now / nowQ) / (then / thenQ) : 1;
+}
+
+/* usage costs of one calendar month: actual, and an estimate for a full month from the same month last year */
+function monthUsage(kind, ym, f) {
+  const r = byMonth[ym], prev = byMonth[addMonths(ym, -12)];
+  let projected = null;
+  // gas: last year's m³ at your current average gas price (gas prices barely move with the season)
+  if (prev && kind === "gas" && prev.g_m3 != null) projected = prev.g_m3 * f;
+  if (prev && kind === "electricity" && prev.e_kwh != null) {
+    let feed = prev.e_feedin_value * f;
+    // net metering (salderen) ends 1 Jan 2027: feed-in is then worth roughly the market price only
+    if (ym >= "2027-01" && prev.e_feedin_kwh > 0) feed = prev.e_feedin_kwh * (prev.e_price_ex || 0) * f;
+    projected = prev.e_cost * f - feed;
+  }
+  const actual = r && (kind === "gas" ? r.g_cost : r.e_cost) != null
+    ? (kind === "gas" ? r.g_cost : (r.e_cost || 0) - (r.e_feedin_value || 0)) : null;
+  return { actual, projected, partial: !!(r && r.partial) };
+}
+
+/* the settlement year: electricity and gas are settled together, from the earliest contract start each year */
+function settlementYear() {
+  const cs = Object.values(DATA.contracts || {});
+  if (!cs.length) return null;
+  const anchor = cs.map(c => c.start).sort()[0];
+  const today = utc(DATA.generated.slice(0, 10));
+  const [ay, am, ad] = anchor.split("-").map(Number);
+  let y = new Date(today).getUTCFullYear();
+  let start = Date.UTC(y, am - 1, ad);
+  if (start > today) start = Date.UTC(--y, am - 1, ad);
+  const first = start <= utc(anchor);
+  if (first) start = utc(anchor);
+  const end = Date.UTC(y + 1, am - 1, ad);
+  const startYm = ymOf(start), endYm = ymOf(end - DAY);
+  const recentGas = months.filter(r => !r.partial && r.g_m3 > 0).slice(-3);
+  const gasPrice = recentGas.reduce((a, r) => a + r.g_cost, 0) / (recentGas.reduce((a, r) => a + r.g_m3, 0) || 1);
+  const factors = { electricity: priceFactor("e_cost", "e_kwh"), gas: gasPrice };
+  const kinds = ["electricity", "gas"].filter(k => DATA.contracts[k]);
+
+  // costs per calendar month, counting only the days inside the settlement year
+  const rows = [];
+  const so = { electricity: 0, gas: 0, fixed: 0 };      // so far
+  const tot = { electricity: 0, gas: 0, fixedE: 0, fixedG: 0 };
+  for (let ym = startYm; ym <= endYm; ym = addMonths(ym, 1)) {
+    const m0 = utc(ym + "-01"), m1 = utc(addMonths(ym, 1) + "-01");
+    const a = Math.max(m0, start), b = Math.min(m1, end);
+    const days = (b - a) / DAY, w = days / ((m1 - m0) / DAY);
+    const past = Math.max(0, Math.min(b, today + DAY) - a) / DAY;   // days of this month up to and including today
+    const year = new Date(m0).getUTCFullYear();
+    let cost = 0, kindOf = "projected";
+    for (const k of kinds) {
+      const u = monthUsage(k, ym, factors[k]);
+      let full;
+      if (u.actual != null && !u.partial) { full = u.actual; so[k] += u.actual * w; kindOf = "actual"; }
+      else if (u.actual != null && u.partial) {
+        const n = (m1 - m0) / DAY, left = Math.max(0, n - past) / n;
+        full = u.actual + (u.projected != null ? u.projected * left : 0);
+        so[k] += u.actual; kindOf = "current";
+      } else full = u.projected || 0;
+      const usage = full * w, fx = fixedPerDay(k, year) * days;
+      tot[k] += usage; tot[k === "gas" ? "fixedG" : "fixedE"] += fx;
+      so.fixed += fixedPerDay(k, year) * past;
+      cost += usage + fx;
+    }
+    rows.push({ ym, cost, kind: kindOf });
+  }
+
+  // advances: invoiced ones for this year (the start month's advance belongs to the previous year, except in the first year)
+  const inv = DATA.invoices || [];
+  const adv = inv.filter(i => i.kind === "advance" && i.period <= endYm && (i.period > startYm || (first && i.period === startYm)));
+  const latest = inv.filter(i => i.kind === "advance").slice(-1)[0];
+  const current = latest ? latest.amount : kinds.reduce((a, k) => a + (DATA.contracts[k].deposit || 0), 0);
+  const lastInvoiced = adv.length ? adv[adv.length - 1].period : startYm;
+  const planned = [];
+  for (let ym = addMonths(lastInvoiced, 1); ym <= endYm; ym = addMonths(ym, 1)) planned.push({ period: ym, amount: current });
+  const paid = adv.reduce((a, i) => a + i.amount, 0);
+  const plannedSum = planned.reduce((a, i) => a + i.amount, 0);
+  const total = tot.electricity + tot.gas + tot.fixedE + tot.fixedG;
+  const lastSettlement = inv.filter(i => i.kind === "settlement").slice(-1)[0];
+  return { start, end, startYm, endYm, rows, adv, planned, paid, plannedSum, current, total, tot, so,
+    soTotal: so.electricity + so.gas + so.fixed, diff: paid + plannedSum - total, factors, lastSettlement,
+    breakEven: planned.length ? (total - paid) / planned.length : null };
+}
+
+function cumulativeChart(container, y) {
+  const W = Math.max(300, container.clientWidth || 480), H = 190;
+  const m = { l: 50, r: 8, t: 8, b: 22 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" }, container);
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, n = y.rows.length;
+  const advBy = {};
+  for (const a of y.adv) advBy[a.period] = (advBy[a.period] || 0) + a.amount;
+  for (const a of y.planned) advBy[a.period] = (advBy[a.period] || 0) + a.amount;
+  let cp = 0, cc = 0;
+  const pts = y.rows.map((r, i) => { cp += advBy[r.ym] || 0; cc += r.cost; return { i, paid: cp, cost: cc, r }; });
+  const sc = niceScale(Math.max(cp, cc));
+  const X = i => m.l + iw * (i + 1) / n, Y = v => m.t + ih - v / sc.max * ih;
+  for (let v = 0; v <= sc.max + 1e-9; v += sc.step) {
+    el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: "gridline" }, svg);
+    el("text", { x: m.l - 6, y: Y(v) + 3.5, "text-anchor": "end" }, svg).textContent = "€\u00a0" + num(v);
+  }
+  pts.forEach((p, i) => { if (i % 2 === 0 || i === n - 1) el("text", { x: X(i), y: H - 6, "text-anchor": "middle" }, svg).textContent = mLabel(p.r.ym, i === 0 || p.r.ym.endsWith("-01")).replace(" 20", " ’"); });
+  const path = (arr, key) => arr.map((p, j) => (j ? "L" : "M") + X(p.i).toFixed(1) + "," + Y(p[key]).toFixed(1)).join("");
+  const origin = { i: -1, paid: 0, cost: 0 };
+  const lastPaid = pts.reduce((a, p) => p.r.ym <= (y.adv.length ? y.adv[y.adv.length - 1].period : "") ? p.i : a, -1);
+  el("path", { d: path([origin, ...pts.filter(p => p.i <= lastPaid)], "paid"), fill: "none", stroke: "var(--text-secondary)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  el("path", { d: path([lastPaid >= 0 ? pts[lastPaid] : origin, ...pts.filter(p => p.i > lastPaid)], "paid"), fill: "none", stroke: "var(--text-secondary)", "stroke-width": 2, "stroke-dasharray": "4 4" }, svg);
+  const lastActual = pts.reduce((a, p) => (p.r.kind === "actual" || p.r.kind === "current") ? p.i : a, -1);
+  el("path", { d: path([origin, ...pts.filter(p => p.i <= lastActual)], "cost"), fill: "none", stroke: "var(--elec)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  el("path", { d: path([lastActual >= 0 ? pts[lastActual] : origin, ...pts.filter(p => p.i > lastActual)], "cost"), fill: "none", stroke: "var(--elec)", "stroke-width": 2, "stroke-dasharray": "4 4" }, svg);
+  el("line", { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), class: "baseline" }, svg);
+  const end = pts[n - 1];
+  const t = el("text", { x: X(n - 1) - 4, y: Y(end.cost) + (end.cost > end.paid ? -8 : 14), "text-anchor": "end", style: "fill:var(--text-primary);font-weight:600" }, svg);
+  t.textContent = eur(end.cost, 0);
+  const hit = el("rect", { x: m.l, y: m.t, width: iw, height: ih, class: "hit", tabindex: 0 }, svg);
+  const cross = el("line", { y1: m.t, y2: m.t + ih, class: "crosshair", visibility: "hidden" }, svg);
+  const show = (e, i) => {
+    const p = pts[i]; cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    const label = { actual: "", current: " (tot nu toe + schatting)", projected: " (schatting)" }[p.r.kind];
+    showTip(e, "T/m " + mLabel(p.r.ym, true) + label, [["var(--elec)", eur(p.cost, 0), "kosten, cumulatief"], ["var(--text-secondary)", eur(p.paid, 0), "voorschot, cumulatief"]]);
+  };
+  hit.addEventListener("pointermove", e => { const bb = svg.getBoundingClientRect(); const x = (e.clientX - bb.left) * W / bb.width; show(e, Math.max(0, Math.min(n - 1, Math.round((x - m.l) / (iw / n)) - 1))); });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+}
+
+function advance() {
+  const root = document.getElementById("adv");
+  root.replaceChildren();
+  const y = settlementYear();
+  if (!y) { document.getElementById("advance").style.display = "none"; return; }
+  document.getElementById("adv-period").textContent =
+    `Stroom en gas worden samen afgerekend. Verbruiksjaar ${dmy(y.start)} – ${dmy(y.end)}; schatting op basis van je verbruik tot nu toe en dezelfde maanden vorig jaar.`;
+  const left = document.createElement("div"), right = document.createElement("div");
+  // verdict
+  const v = document.createElement("div"); v.className = "verdict " + (y.diff >= 0 ? "good" : "bad");
+  const ic = document.createElement("div"); ic.className = "icon"; ic.textContent = y.diff >= 0 ? "✓" : "!";
+  const t = document.createElement("div");
+  const big = document.createElement("div"); big.className = "big";
+  big.textContent = y.diff >= 0 ? `≈ ${eur(y.diff, 0)} terug` : `≈ ${eur(-y.diff, 0)} bijbetalen`;
+  const sm = document.createElement("div"); sm.className = "small";
+  sm.textContent = (y.diff >= 0 ? "Op koers: verwachte teruggave" : "Niet op koers: verwachte bijbetaling") + ` bij de jaarafrekening na ${dmy(y.end)}`;
+  t.append(big, sm); v.append(ic, t);
+  // breakdown
+  const kv = document.createElement("div"); kv.className = "kv";
+  const row = (a, b, strong) => { for (const [x, cls] of [[a, "k"], [b, "v"]]) { const s = document.createElement("span"); s.className = cls; s.textContent = x; if (strong) s.style.color = "var(--text-primary)"; kv.appendChild(s); } };
+  const sep = () => { const d = document.createElement("div"); d.className = "sep"; kv.appendChild(d); };
+  row(`Voorschot betaald tot nu toe (${y.adv.length}×)`, eur(y.paid, 0));
+  row("Kosten tot nu toe, incl. vaste kosten", eur(y.soTotal, 0));
+  sep();
+  row("Verwachte kosten verbruiksjaar", eur(y.total, 0), true);
+  row(`Voorschot verbruiksjaar (${y.adv.length} betaald + ${y.planned.length} × ${eur(y.current, 0)} nog te gaan)`, eur(y.paid + y.plannedSum, 0), true);
+  left.append(v);
+  if (y.breakEven != null && y.planned.length) {
+    // round up to whole €5 so small estimate errors don't tip it into a shortfall
+    const proposal = Math.max(0, Math.ceil(y.breakEven / 5) * 5);
+    const diffWith = y.paid + proposal * y.planned.length - y.total;
+    const pr = document.createElement("div"); pr.className = "proposal";
+    const l1 = document.createElement("div"); l1.className = "small"; l1.textContent = "Voorgesteld maandelijks voorschot";
+    const l2 = document.createElement("div"); l2.className = "big";
+    l2.textContent = eur(proposal, 0); const u = document.createElement("span"); u.className = "unit"; u.textContent = "/maand"; l2.appendChild(u);
+    const l3 = document.createElement("div"); l3.className = "small";
+    const change = proposal - y.current;
+    l3.textContent = `${change >= 0 ? "+" : "−"}${eur(Math.abs(change), 0)} t.o.v. nu, van ${mLabel(y.planned[0].period, true)} t/m ${mLabel(y.planned[y.planned.length - 1].period, true)} (${y.planned.length} termijnen). ` +
+      `Verwacht resultaat bij de jaarafrekening: ${diffWith >= 0 ? "≈ " + eur(diffWith, 0) + " terug" : "≈ " + eur(-diffWith, 0) + " bijbetalen"}. Je kunt je voorschot aanpassen in de Zonneplan-app.`;
+    pr.append(l1, l2, l3); left.appendChild(pr);
+  }
+  left.appendChild(kv);
+  if (y.lastSettlement) {
+    const ls = document.createElement("div"); ls.className = "period"; ls.style.marginTop = "8px";
+    const amt = y.lastSettlement.amount;
+    ls.textContent = `Laatste afrekening (${y.lastSettlement.description}, ${dmy(utc(y.lastSettlement.date))}): ${amt < 0 ? eur(-amt) + " teruggekregen" : eur(amt) + " bijbetaald"}.`;
+    left.appendChild(ls);
+  }
+  // chart + advances list
+  const lg = document.createElement("div"); lg.className = "legend";
+  lg.innerHTML = '<span><i class="ln"></i>Kosten</span><span><i class="ln"></i>Voorschot</span><span><i class="dash"></i>Schatting / nog te gaan</span>';
+  const [c1, c2, c3] = lg.querySelectorAll("i"); c1.style.background = "var(--elec)"; c2.style.background = "var(--text-secondary)"; c3.style.borderColor = "var(--text-secondary)";
+  const ch = document.createElement("div");
+  const note = document.createElement("div"); note.className = "period"; note.style.margin = "6px 0 0";
+  const pct = f => `${f >= 1 ? "+" : "−"}${num(Math.abs(f - 1) * 100)}%`;
+  note.textContent = `Voor de resterende maanden: je verbruik in dezelfde maand vorig jaar, tegen huidige prijzen (stroom: prijzen van vorig jaar ${pct(y.factors.electricity)}, zoals de afgelopen 3 maanden; gas: ${eur(y.factors.gas, 2)}/m³, je gemiddelde van de afgelopen 3 maanden). Gedeeltelijke maanden aan het begin en eind tellen per dag.`;
+  right.append(lg, ch, note);
+  const det = document.createElement("details"); det.className = "fixed"; det.style.marginTop = "8px";
+  const sumEl = document.createElement("summary"); sumEl.textContent = "Voorschotten dit verbruiksjaar"; det.appendChild(sumEl);
+  const tb = document.createElement("table"); tb.className = "fixed-table";
+  const add = (cells, muted) => { const tr = document.createElement("tr"); cells.forEach(c => { const td = document.createElement("td"); td.textContent = c; if (muted) td.style.color = "var(--text-secondary)"; tr.appendChild(td); }); tb.appendChild(tr); };
+  add(["Maand", "Bedrag", "Status"], true);
+  for (const a of y.adv) add([mLabel(a.period, true), eur(a.amount), a.status === "paid" ? "Betaald" : "Open"]);
+  for (const a of y.planned) add([mLabel(a.period, true), eur(a.amount), "Nog te gaan"], true);
+  det.appendChild(tb); right.appendChild(det);
+  root.append(left, right);
+  cumulativeChart(ch, y);
+}
+
+function render() {
+  // hide gas (or electricity) sections for accounts without that product
+  const hasG = months.some(r => r.g_m3 != null), hasE = months.some(r => r.e_kwh != null);
+  for (const [id, show] of [["c-gas", hasG], ["c-gprice", hasG], ["c-elec", hasE], ["c-eprice", hasE]])
+    document.getElementById(id).closest(".card").style.display = show ? "" : "none";
+  advance();
+  for (const id of ["c-cost", "c-elec", "c-gas", "c-eprice", "c-gprice"]) document.getElementById(id).replaceChildren();
+  const css = getComputedStyle(document.documentElement);
+  const C = k => css.getPropertyValue(k).trim();
+  barChart("c-cost", [
+    { key: "e_cost", label: "stroom", color: C("--elec") },
+    { key: "e_feedin_value", label: "teruglevering", color: C("--feedin") },
+    { key: "g_cost", label: "gas", color: C("--gas") },
+  ], { fmtY: v => "€\u00a0" + num(v), fmtV: v => eur(v), H: 240 });
+  barChart("c-elec", [
+    { key: "e_kwh", label: "kWh afgenomen", color: C("--elec") },
+    { key: "e_feedin_kwh", label: "kWh teruggeleverd", color: C("--feedin") },
+  ], { fmtY: v => num(v), fmtV: v => num(v) });
+  barChart("c-gas", [{ key: "g_m3", label: "m³", color: C("--gas") }], { fmtY: v => num(v), fmtV: v => num(v) });
+  lineChart("c-eprice", { key: "e_price", label: "per kWh incl. belastingen", color: C("--elec") },
+    { fmtY: v => eur(v, 2), fmtV: v => eur(v, 3), extra: r => [["transparent", eur(r.e_price_ex, 3), "excl. btw en energiebelasting"]] });
+  lineChart("c-gprice", { key: "g_price", label: "per m³ incl. belastingen", color: C("--gas") },
+    { fmtY: v => eur(v, 2), fmtV: v => eur(v, 3), extra: r => [["transparent", eur(r.g_price_ex, 3), "excl. btw en energiebelasting"]] });
+}
+
+tiles(); table(); fixedInputs(); render();
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+
+/* ---------- light / dark toggle ---------- */
+const themeBtn = document.getElementById("theme-btn");
+const osDark = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => (document.documentElement.dataset.theme || (osDark.matches ? "dark" : "light")) === "dark";
+const ICONS = {
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+};
+function syncThemeBtn() {
+  const dark = isDark();
+  themeBtn.innerHTML = (dark ? ICONS.sun : ICONS.moon) + `<span>${dark ? "Lichte" : "Donkere"} modus</span>`;
+  themeBtn.setAttribute("aria-pressed", String(dark));
+}
+themeBtn.addEventListener("click", () => {
+  const next = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("zp-theme", next); } catch (e) {}
+  syncThemeBtn(); render();
+});
+osDark.addEventListener("change", () => { syncThemeBtn(); render(); });
+syncThemeBtn();
+</script>
+</body>
+</html>
