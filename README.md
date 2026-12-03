@@ -10,6 +10,10 @@ It uses the unofficial API of the Zonneplan app, following the approach of
 [home-assistant-zonneplan-one](https://github.com/fsaris/home-assistant-zonneplan-one).
 This project is not affiliated with Zonneplan. The API can change without notice.
 
+![Screenshot of the dashboard with demo data](docs/screenshot.png)
+
+*Screenshot with made-up demo data.*
+
 ## Run with Docker
 
 ```sh
