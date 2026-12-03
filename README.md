@@ -16,8 +16,11 @@ Dit project is niet verbonden aan Zonneplan. De API kan zonder aankondiging vera
 
 ## Draaien met Docker
 
+Je hebt alleen [`compose.yaml`](compose.yaml) nodig. Die gebruikt de kant-en-klare image
+`ghcr.io/vincentwolsink/zonneplan-dashboard` (voor amd64 en arm64, dus ook voor een Raspberry Pi):
+
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
 Log eenmalig in met het e-mailadres van je Zonneplan-account. Zonneplan mailt je een code:
@@ -34,6 +37,9 @@ Open <http://localhost:8080>. Het dashboard verschijnt binnen een minuut na het 
 - De poort is gekoppeld aan `127.0.0.1`, dus alleen je eigen computer kan het dashboard openen. Wil je het openen voor je
   thuisnetwerk, verander de poort dan in `"8080:8080"` in `compose.yaml`. Het dashboard heeft zelf geen login, dus zet het
   niet open naar internet.
+- Bijwerken naar de nieuwste versie: `docker compose pull && docker compose up -d`. Wil je liever een vaste versie, vervang
+  `latest` in `compose.yaml` dan door een versienummer, bijvoorbeeld `1.0.0`.
+- Zelf bouwen uit de broncode: clone deze repository en start met `docker compose up -d --build`.
 - Instellingen (omgevingsvariabelen): `REFRESH_MINUTES` (standaard 60), `PORT` (standaard 8080), en `ZONNEPLAN_APP_VERSION`
   als de API ooit een nieuwere appversie vereist.
 

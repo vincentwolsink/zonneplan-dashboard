@@ -1,7 +1,8 @@
 services:
   zonneplan:
+    # published image; "docker compose up -d --build" builds it from this folder instead
+    image: ghcr.io/vincentwolsink/zonneplan-dashboard:latest
     build: .
-    image: zonneplan-dashboard
     restart: unless-stopped
     ports:
       # only reachable from this computer; use "8080:8080" to open it to your network
