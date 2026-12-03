@@ -62,7 +62,8 @@ Het dashboard haalt je voorschotfacturen op via de API en schat de kosten van he
 - **Vaste kosten:** vaste leveringskosten, netbeheerkosten en de vermindering energiebelasting. Deze worden gelezen uit de
   dagtarieven op je laatste jaarafrekening. Heb je die nog niet, dan worden gemiddelde tarieven gebruikt. Bekende
   tariefwijzigingen voor latere jaren worden meegenomen: de vermindering energiebelasting 2027, en de nettarieven 2027 van
-  Liander. Je kunt alle bedragen op de pagina aanpassen.
+  Liander. Je kunt alle bedragen op de pagina aanpassen. Met Docker worden je aanpassingen op de server bewaard
+  (in het volume), zodat ze in elke browser gelden; zonder Docker in je browser.
 
 Het voorgestelde voorschot is het bedrag dat nodig is om in de resterende maanden ongeveer op nul uit te komen, naar boven
 afgerond op € 5.

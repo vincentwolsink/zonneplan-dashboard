@@ -11,6 +11,7 @@ Environment:
 from __future__ import annotations
 
 import html
+import json
 import os
 import threading
 import time
@@ -25,6 +26,23 @@ PORT = int(os.environ.get("PORT", "8080"))
 REFRESH = max(5, int(os.environ.get("REFRESH_MINUTES", "60"))) * 60
 STATUS = {"error": None, "last_ok": None}
 LOCK = threading.Lock()
+FIXED_FILE = zp.STATE_DIR / "fixed_overrides.json"
+FIXED_KEYS = {"e_supply", "e_grid", "e_taxred", "g_supply", "g_grid"}
+
+
+def valid_overrides(data) -> bool:
+    """{cost key: {"YYYY": € per year}} with known keys and sane amounts only."""
+    if not isinstance(data, dict) or not set(data) <= FIXED_KEYS:
+        return False
+    for years in data.values():
+        if not isinstance(years, dict) or len(years) > 10:
+            return False
+        for y, v in years.items():
+            if not (isinstance(y, str) and len(y) == 4 and y.isdigit()):
+                return False
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 100_000:
+                return False
+    return True
 
 
 def rebuild() -> None:
@@ -61,6 +79,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/healthz":
             self._send(200, "ok", "text/plain")
+        elif path == "/api/fixed":
+            body = FIXED_FILE.read_text() if FIXED_FILE.exists() else "{}"
+            self._send(200, body, "application/json")
         elif path in ("/", "/index.html"):
             if dashboard.OUTPUT.exists():
                 self._send(200, dashboard.OUTPUT.read_text(), "text/html")
@@ -68,6 +89,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(503, self._message(), "text/html")
         else:
             self._send(404, "Not found", "text/plain")
+
+    def do_PUT(self) -> None:
+        if self.path.split("?", 1)[0] != "/api/fixed":
+            return self._send(404, "Not found", "text/plain")
+        # requiring JSON makes browsers send a CORS preflight, which this server does not allow: other sites can't write
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            return self._send(415, "Expected application/json", "text/plain")
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= 8192:
+            return self._send(413, "Too large", "text/plain")
+        try:
+            data = json.loads(self.rfile.read(length))
+        except ValueError:
+            return self._send(400, "Invalid JSON", "text/plain")
+        if not valid_overrides(data):
+            return self._send(400, "Invalid values", "text/plain")
+        zp._write_private(FIXED_FILE, data)
+        self._send(200, "{}", "application/json")
 
     def _message(self) -> str:
         if not zp.TOKEN_FILE.exists():

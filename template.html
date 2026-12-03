@@ -207,10 +207,11 @@
       <summary>Vaste kosten in deze schatting (€ per jaar, incl. btw)</summary>
       <p>De API geeft alleen verbruikskosten; je voorschot betaalt ook deze vaste kosten, die per dag worden berekend.
         De standaardwaarden komen uit de dagtarieven op je laatste jaarafrekening (of een gemiddeld tarief als je die nog niet hebt), aangevuld
-        met bekende tariefwijzigingen voor latere jaren. Pas een bedrag aan als dat nodig is; je wijzigingen worden in deze browser bewaard.</p>
+        met bekende tariefwijzigingen voor latere jaren. Pas een bedrag aan als dat nodig is; je wijzigingen worden bewaard.</p>
       <table class="fixed-table"><thead id="fixed-head"></thead>
         <tbody id="fixed-inputs"></tbody></table>
       <button type="button" class="theme-btn" id="fixed-reset" style="margin:6px 0 8px">Standaardwaarden herstellen</button>
+      <span id="fixed-status" class="desc" role="status" style="margin-left:8px"></span>
     </details>
   </section>
 
@@ -434,17 +435,44 @@ const FIXED_LABELS = {
   e_taxred: "Vermindering energiebelasting (in mindering)",
   ...(hasGas ? { g_supply: "Gas: vaste leveringskosten", g_grid: `Gas: netbeheerkosten${op}` } : {}),
 };
-const FIXED_KEY = "zp-fixed-v4";
+const FIXED_KEY = "zp-fixed-v5";
 let fixed = {};
 const resetFixed = () => {
   fixed = {};
   for (const k in FIXED_LABELS) { fixed[k] = {}; for (const y of FIXED_YEARS) fixed[k][y] = FX[y].values[k] || 0; }
 };
 resetFixed();
-try {
-  const saved = JSON.parse(localStorage.getItem(FIXED_KEY) || "{}");
-  for (const k in saved) for (const y in saved[k]) if (fixed[k] && y in fixed[k] && typeof saved[k][y] === "number") fixed[k][y] = saved[k][y];
-} catch (e) {}
+/* Your changes are stored as overrides of the defaults: on the server when the page is served by server.py
+   (Docker), otherwise in this browser. Unchanged values follow new defaults, e.g. after a new annual settlement. */
+const ON_SERVER = location.protocol.startsWith("http");
+const applyOverrides = saved => {
+  for (const k in saved || {}) for (const y in saved[k])
+    if (fixed[k] && y in fixed[k] && typeof saved[k][y] === "number") fixed[k][y] = saved[k][y];
+};
+const overrides = () => {
+  const out = {};
+  for (const k in fixed) for (const y in fixed[k])
+    if (Math.abs(fixed[k][y] - (FX[y].values[k] || 0)) >= 0.005) (out[k] ||= {})[y] = fixed[k][y];
+  return out;
+};
+const fixedStatus = t => { document.getElementById("fixed-status").textContent = t; };
+let saveTimer;
+function saveFixed() {
+  if (!ON_SERVER) { try { localStorage.setItem(FIXED_KEY, JSON.stringify(overrides())); } catch (e) {} return; }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fetch("api/fixed", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(overrides()) })
+      .then(r => fixedStatus(r.ok ? "Opgeslagen op de server" : "Opslaan mislukt"))
+      .catch(() => fixedStatus("Opslaan mislukt"));
+  }, 600);
+}
+if (ON_SERVER) {
+  fetch("api/fixed").then(r => r.ok ? r.json() : {}).then(saved => {
+    applyOverrides(saved); fixedInputs(); advance();
+  }).catch(() => {});
+} else {
+  try { applyOverrides(JSON.parse(localStorage.getItem(FIXED_KEY) || "{}")); } catch (e) {}
+}
 /* fixed costs per day for a calendar year; years outside the table use the nearest one */
 function fixedPerDay(kind, year) {
   if (!FIXED_YEARS.length) return 0;
@@ -469,7 +497,7 @@ function fixedInputs() {
       i.setAttribute("aria-label", `${label} ${y}`);
       i.addEventListener("input", () => {
         const v = parseFloat(i.value.replace(",", "."));
-        if (!isNaN(v)) { fixed[k][y] = v; try { localStorage.setItem(FIXED_KEY, JSON.stringify(fixed)); } catch (e) {} advance(); }
+        if (!isNaN(v)) { fixed[k][y] = v; saveFixed(); advance(); }
       });
       td.appendChild(i); tr.appendChild(td);
     }
@@ -479,8 +507,7 @@ function fixedInputs() {
   }
 }
 document.getElementById("fixed-reset").addEventListener("click", () => {
-  try { localStorage.removeItem(FIXED_KEY); } catch (e) {}
-  resetFixed(); fixedInputs(); advance();
+  resetFixed(); saveFixed(); fixedInputs(); advance();
 });
 
 const addMonths = (ym, n) => { let [y, m] = ym.split("-").map(Number); m += n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return `${y}-${String(m).padStart(2, "0")}`; };
